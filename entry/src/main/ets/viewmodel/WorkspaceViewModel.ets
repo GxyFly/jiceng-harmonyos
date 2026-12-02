@@ -30,6 +30,7 @@ interface WorkspaceUpdate {
 export class WorkspaceViewModel {
   @Trace private data: Workspace = createWorkspace();
   private periods: Map<string, PeriodSelection> = new Map();
+  private gallerySelections: Map<boolean, string> = new Map();
   @Trace presentationRevision: number = 0;
   @Trace loading: boolean = true;
   @Trace busy: boolean = false;
@@ -247,6 +248,14 @@ export class WorkspaceViewModel {
 
   travelEntries(): TravelEntry[] {
     return travelEntries(this.data);
+  }
+
+  gallerySelection(home: boolean): string {
+    return this.gallerySelections.get(home) ?? '';
+  }
+
+  rememberGallerySelection(home: boolean, id: string): void {
+    this.gallerySelections.set(home, id);
   }
 
   records(module: string, filter: string, limit: number = 0): RecordItem[] {

@@ -2,7 +2,7 @@ import { LedgerEntry, SalaryRecord, Workspace } from '../domain/Workspace';
 import { salaryPeriodId } from '../domain/SalaryRules';
 import { TravelEntry } from '../domain/Travel';
 import { CardDisplay, CompositionDisplay, CompositionItem, formatMoney, growth, MetricItem, PeriodSelection,
-  RecordItem } from './LedgerPresentation';
+  RecordItem, travelSubtitle } from './LedgerPresentation';
 import { TrendPoint } from './TrendPoint';
 
 export function monthOptions(data: Workspace, module: string, chosen: PeriodSelection): PeriodSelection[] {
@@ -210,11 +210,7 @@ export function records(data: Workspace, module: string, filter: string, limit: 
       .map((row: SalaryRecord) => presentSalaryRecord(row));
   } else if (module === 'travel') {
     items = travelEntries(data).filter((row: TravelEntry) => filter === 'all' || row.date.startsWith(filter + '-'))
-      .map((row: TravelEntry) => {
-        const start = row.date.replace(/-/g, '.');
-        const range = row.endDate && row.endDate !== row.date ? start + '–' + row.endDate.replace(/-/g, '.') : start;
-        return new RecordItem(row.id, row.title, row.location + ' · ' + range);
-      });
+      .map((row: TravelEntry) => new RecordItem(row.id, row.title, travelSubtitle(row)));
   } else {
     items = data.entries.filter((row: LedgerEntry) => row.module === module)
       .sort((left: LedgerEntry, right: LedgerEntry) => right.date.localeCompare(left.date))

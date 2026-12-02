@@ -1,3 +1,5 @@
+import { TravelEntry } from '../domain/Travel';
+
 export class ModuleOption {
   id: string;
   label: string;
@@ -116,6 +118,12 @@ export function formatMoney(cents: number): string {
 
 export function formatDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+export function travelSubtitle(entry: TravelEntry): string {
+  const start = entry.date.replace(/-/g, '.');
+  const range = entry.endDate && entry.endDate !== entry.date ? start + '–' + entry.endDate.replace(/-/g, '.') : start;
+  return entry.location + ' · ' + range;
 }
 
 export function growth(current: number, previous: number, period: string): string {

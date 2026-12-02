@@ -1,4 +1,5 @@
 import { common } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
 import { image } from '@kit.ImageKit';
@@ -7,6 +8,7 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 const PHOTO_ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const MAX_INPUT_BYTES: number = 24000000;
 const LONG_EDGE: number = 1200;
+const FILE_EXISTS: number = 13900015;
 
 export class TravelPhotos {
   static path(context: common.UIAbilityContext, id: string): string {
@@ -92,7 +94,13 @@ export class TravelPhotos {
   static async save(context: common.UIAbilityContext, uri: string): Promise<string> {
     const bytes = await TravelPhotos.readCover(uri);
     const id = util.generateRandomUUID();
-    await fileIo.mkdir(`${context.filesDir}/travel-photos`, true);
+    try {
+      await fileIo.mkdir(`${context.filesDir}/travel-photos`, true);
+    } catch (error) {
+      if ((error as BusinessError).code !== FILE_EXISTS) {
+        throw error as Error;
+      }
+    }
     const output = await fileIo.open(TravelPhotos.path(context, id),
       fileIo.OpenMode.CREATE | fileIo.OpenMode.WRITE_ONLY);
     try {

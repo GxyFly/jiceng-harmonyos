@@ -1,53 +1,21 @@
 import { common } from '@kit.AbilityKit';
-import { webview } from '@kit.ArkWeb';
-import { fileIo } from '@kit.CoreFileKit';
-import { TravelPhotos } from '../data/TravelPhotos';
+import { accessibility } from '@kit.AccessibilityKit';
+import { FrameCallback } from '@kit.ArkUI';
+import { KeyCode } from '@kit.InputKit';
 import { TravelEntry } from '../domain/Travel';
+import { GalleryItem, galleryItems } from '../viewmodel/GalleryItem';
+import { GalleryMotion, galleryLayout, galleryRow } from '../viewmodel/GalleryMotion';
+import { TravelGalleryStage } from './TravelGalleryStage';
 
-const PHOTO_PREFIX: string = 'https://travel.localhost/api/travel-photo/';
+class GalleryFrame extends FrameCallback {
+  private readonly advance: (timeNs: number) => void;
 
-class GalleryBridge {
-  private readonly open: (id: string) => void;
-
-  constructor(open: (id: string) => void) {
-    this.open = open;
+  constructor(advance: (timeNs: number) => void) {
+    super();
+    this.advance = advance;
   }
-
-  openRecord(id: string): void {
-    this.open(id);
-  }
-}
-
-async function respondWithPhoto(response: WebResourceResponse, path: string): Promise<void> {
-  try {
-    const input = await fileIo.open(path, fileIo.OpenMode.READ_ONLY);
-    try {
-      const stat = await fileIo.stat(input.fd);
-      const buffer = new ArrayBuffer(stat.size);
-      let filled = await fileIo.read(input.fd, buffer);
-      while (filled < stat.size) {
-        const remaining = new ArrayBuffer(stat.size - filled);
-        const bytes = await fileIo.read(input.fd, remaining);
-        if (bytes === 0) {
-          throw new Error('照片读取不完整');
-        }
-        new Uint8Array(buffer, filled, bytes).set(new Uint8Array(remaining, 0, bytes));
-        filled += bytes;
-      }
-      response.setResponseData(buffer);
-      response.setResponseMimeType('image/jpeg');
-      response.setResponseHeader([{ headerKey: 'Cache-Control', headerValue: 'private, max-age=31536000, immutable' }]);
-      response.setResponseCode(200);
-      response.setReasonMessage('OK');
-    } finally {
-      await fileIo.close(input);
-    }
-  } catch {
-    response.setResponseData('');
-    response.setResponseCode(404);
-    response.setReasonMessage('Not Found');
-  } finally {
-    response.setResponseIsReady(true);
+  onFrame(timeNs: number): void {
+    this.advance(timeNs);
   }
 }
 
@@ -55,62 +23,189 @@ async function respondWithPhoto(response: WebResourceResponse, path: string): Pr
 export struct TravelGallery {
   @Param entries: TravelEntry[] = [];
   @Param home: boolean = false;
+  @Param rememberedId: string = '';
   @Event onOpen: (id: string) => void = () => {};
-  private controller: webview.WebviewController = new webview.WebviewController();
-  private ready: boolean = false;
-  private bridge: GalleryBridge = new GalleryBridge((id: string): void => {
-    if (this.entries.some((entry: TravelEntry) => entry.id === id)) {
-      this.onOpen(id);
+  @Event onSettled: (id: string) => void = () => {};
+  @Local private items: GalleryItem[] = [];
+  @Local private progress: number = 0;
+  @Local private selected: number = 0;
+  @Local private stageWidth: number = 336;
+  private motion: GalleryMotion = new GalleryMotion();
+  private frame: GalleryFrame = new GalleryFrame((timeNs: number) => this.advance(timeNs));
+  private framePending: boolean = false;
+  private lastFrameNs: number = 0;
+  private active: boolean = false;
+  private reducedMotion: boolean = false;
+  private ignoreTapsUntil: number = 0;
+  private onReducedMotion = (enabled: boolean): void => {
+    this.reducedMotion = enabled;
+    if (enabled && this.motion.moving) {
+      this.motion.settle();
+      this.updateFrame();
     }
-  });
+  };
 
-  @Monitor('entries', 'home')
-  private updateGallery(): void {
-    if (this.ready) {
-      const data = JSON.stringify(this.entries, ['id', 'title', 'location', 'date', 'endDate', 'photo']);
-      this.controller.runJavaScript('window.showTravelGallery(' + data + ', ' + this.home.toString() + ')');
+  aboutToAppear(): void {
+    this.active = true;
+    this.loadItems();
+    accessibility.onAnimationReduceStateChange(this.onReducedMotion);
+    accessibility.isAnimationReduceEnabled().then((enabled: boolean) => {
+      if (this.active) {
+        this.onReducedMotion(enabled);
+      }
+    }).catch(() => {});
+  }
+
+  aboutToDisappear(): void {
+    this.active = false;
+    accessibility.offAnimationReduceStateChange(this.onReducedMotion);
+  }
+
+  @Monitor('entries')
+  private loadItems(): void {
+    const previous = this.items[this.selected]?.id ?? this.rememberedId;
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+    this.items = galleryItems(this.entries, context);
+    const index = this.items.findIndex((item: GalleryItem) => item.id === previous);
+    this.motion.reset(index >= 0 ? index : this.entries.length === 0 ? 1 : 0);
+    this.updateFrame();
+  }
+
+  private updateFrame(): void {
+    this.progress = this.motion.position;
+    if (!this.motion.dragging && !this.motion.moving) {
+      this.selected = galleryRow(this.motion.target, this.items.length);
+      const item = this.items[this.selected];
+      if (item) {
+        this.onSettled(item.id);
+      }
     }
   }
 
+  private advance(timeNs: number): void {
+    this.framePending = false;
+    if (!this.active || !this.motion.moving) {
+      return;
+    }
+    const elapsedMs = this.lastFrameNs ? (timeNs - this.lastFrameNs) / 1000000 : 0;
+    this.lastFrameNs = timeNs;
+    this.motion.tick(elapsedMs);
+    this.updateFrame();
+    this.scheduleFrame();
+  }
+
+  private scheduleFrame(): void {
+    if (this.motion.moving && !this.framePending) {
+      this.framePending = true;
+      this.getUIContext().postFrameCallback(this.frame);
+    }
+  }
+
+  private animate(): void {
+    if (this.reducedMotion) {
+      this.motion.settle();
+    }
+    this.lastFrameNs = 0;
+    this.updateFrame();
+    this.scheduleFrame();
+  }
+
+  private step(delta: number): void {
+    this.motion.step(delta);
+    this.animate();
+  }
+
+  private tapCard(slot: number): void {
+    if (this.motion.dragging || Date.now() < this.ignoreTapsUntil) {
+      return;
+    }
+    if (this.motion.moving || slot !== this.motion.target) {
+      this.motion.select(slot);
+      this.animate();
+      return;
+    }
+    const item = this.items[this.selected];
+    if (item && !item.demo) {
+      this.onOpen(item.id);
+    }
+  }
+
+  private drag(offsetX: number): void {
+    this.motion.drag(offsetX, galleryLayout(this.stageWidth).spacing);
+    if (!this.reducedMotion) {
+      this.updateFrame();
+    }
+  }
+
+  private release(velocityX: number): void {
+    if (!this.motion.dragging) {
+      return;
+    }
+    this.ignoreTapsUntil = Date.now() + 260;
+    this.motion.release(this.reducedMotion ? 0 : velocityX, galleryLayout(this.stageWidth).spacing);
+    this.animate();
+  }
+
+  @Builder
+  private arrow(delta: number) {
+    Button(delta < 0 ? '‹' : '›', { type: ButtonType.Normal, stateEffect: false })
+      .width(42).height(42).padding(0).backgroundColor(Color.Transparent)
+      .fontColor('#22252B').fontSize(24).fontWeight(FontWeight.Bold)
+      .accessibilityText(delta < 0 ? '上一张' : '下一张')
+      .onClick(() => this.step(delta))
+  }
+
   build() {
-    Web({ src: $rawfile('travel-gallery/index.html'), controller: this.controller })
-      .width('100%')
-      .layoutMode(WebLayoutMode.FIT_CONTENT)
-      .zoomAccess(false)
-      .fileAccess(false)
-      .javaScriptAccess(true)
-      .javaScriptProxy({ object: this.bridge, name: 'travelHost', methodList: ['openRecord'], controller: this.controller })
-      .overScrollMode(OverScrollMode.NEVER)
-      .nestedScroll({ scrollUp: NestedScrollMode.PARENT_FIRST, scrollDown: NestedScrollMode.PARENT_FIRST,
-        scrollLeft: NestedScrollMode.SELF_ONLY, scrollRight: NestedScrollMode.SELF_ONLY })
-      .onPageBegin(() => { this.ready = false; })
-      .onPageEnd(() => {
-        this.ready = true;
-        this.updateGallery();
-      })
-      .onInterceptRequest((event) => {
-        const url = event.request.getRequestUrl();
-        if (!url.startsWith(PHOTO_PREFIX)) {
-          return null;
+    Column() {
+      Row() {
+        Text('旅行画廊').fontSize(17).fontColor('#22252B').fontWeight(FontWeight.Bold)
+        Blank()
+        if (this.entries.length === 0) {
+          Text('示例').fontSize(11).fontColor('#495361').fontWeight(FontWeight.Medium)
+            .padding({ left: 9, right: 9, top: 6, bottom: 6 })
+            .borderRadius(20).backgroundColor('#EDF0F4')
         }
-        const response = new WebResourceResponse();
-        const id = url.slice(PHOTO_PREFIX.length);
-        if (/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(id) &&
-          this.entries.some((entry: TravelEntry) => entry.photo === id)) {
-          const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-          response.setResponseIsReady(false);
-          respondWithPhoto(response, TravelPhotos.path(context, id));
-        } else {
-          response.setResponseData('');
-          response.setResponseCode(404);
-          response.setReasonMessage('Not Found');
+      }
+      .width('100%').padding({ left: 16, right: 16 }).margin({ bottom: 5 })
+      Stack() {
+        if (this.items.length > 0) {
+          TravelGalleryStage({
+            items: this.items, progress: this.progress, stageWidth: this.stageWidth,
+            onSelect: (slot: number) => this.tapCard(slot),
+            onPanBegin: () => this.motion.beginDrag(),
+            onDrag: (offsetX: number) => this.drag(offsetX),
+            onRelease: (velocityX: number) => this.release(velocityX)
+          })
         }
-        return response;
+      }
+      .width('100%').constraintSize({ maxWidth: 790 }).height(galleryLayout(this.stageWidth).stageHeight)
+      .onSizeChange((_old: SizeOptions, size: SizeOptions) => {
+        const width = Number(size.width);
+        if (width > 0) {
+          this.stageWidth = width;
+        }
       })
-      .backgroundColor('#FFFFFF')
-      .borderRadius(19)
-      .border({ width: 1, color: '#DCE1EA', radius: 19 })
-      .clip(true)
-      .shadow({ radius: 14, offsetY: 6, color: '#10283447' })
+      if (this.items.length > 1) {
+        Row({ space: 13 }) {
+          this.arrow(-1)
+          Text((this.selected + 1) + ' / ' + this.items.length)
+            .constraintSize({ minWidth: 48 }).textAlign(TextAlign.Center).fontSize(12).fontColor('#565E69')
+          this.arrow(1)
+        }
+        .margin({ top: 1 }).width('100%').justifyContent(FlexAlign.Center)
+        .padding({ left: this.home ? 36 : 0, right: this.home ? 36 : 0 })
+      }
+    }
+    .width('100%').padding({ top: 15, bottom: 12 })
+    .backgroundColor('#FFFFFF').borderRadius(19).border({ width: 1, color: '#DCE1EA', radius: 19 })
+    .clip(true).shadow({ radius: 14, offsetY: 6, color: '#10283447' })
+    .onKeyEvent((event: KeyEvent): boolean => {
+      if (event.type === KeyType.Down &&
+        (event.keyCode === KeyCode.KEYCODE_DPAD_LEFT || event.keyCode === KeyCode.KEYCODE_DPAD_RIGHT)) {
+        this.step(event.keyCode === KeyCode.KEYCODE_DPAD_LEFT ? -1 : 1);
+        return true;
+      }
+      return false;
+    })
   }
 }

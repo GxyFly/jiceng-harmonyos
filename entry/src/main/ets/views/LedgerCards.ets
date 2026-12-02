@@ -196,6 +196,8 @@ struct LedgerCardTile {
       Stack({ alignContent: Alignment.BottomEnd }) {
         TravelGallery({
           entries: this.model.travelEntries(), home: this.card.badge.length > 0,
+          rememberedId: this.model.gallerySelection(this.card.badge.length > 0),
+          onSettled: (id: string) => this.model.rememberGallerySelection(this.card.badge.length > 0, id),
           onOpen: (id: string) => this.onOpenRecord(this.card.module, id)
         })
         if (this.card.badge) {

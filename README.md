@@ -45,7 +45,7 @@ hvigorw --mode module -p module=entry@default -p product=default -p buildMode=de
 
 ## 源码导航
 
-工程使用 Stage 模型、ArkTS 和 ArkUI V2。工资与通用记录界面使用原生组件，游记画廊通过 ArkWeb 加载随包附带的 HTML、CSS 和 JavaScript。
+工程使用 Stage 模型、ArkTS 和 ArkUI V2。游记画廊使用原生 `Stack`、`Image` 和 `Text` 绘制照片卡片。横向手势驱动卡片移动，两种叠放顺序按进度交叉混合。松手后按速度计算落点，再逐帧减速停稳。
 
 页面将用户操作交给 `WorkspaceViewModel`。保存记录时，视图模型调用领域规则校验输入，再交给数据层写入设备。展示卡片时，`LedgerDashboard` 根据工作区数据和选中的周期计算统计结果。这样可以用同一份记录验证年终奖是否计入全年收入，以及缺少工资记录的月份如何显示。
 
@@ -55,9 +55,10 @@ hvigorw --mode module -p module=entry@default -p product=default -p buildMode=de
 | [viewmodel](entry/src/main/ets/viewmodel/) | 模块选择、周期切换、记录编辑状态和统计数据 |
 | [domain](entry/src/main/ets/domain/) | 工资规则、游记字段和工作区数据模型 |
 | [data](entry/src/main/ets/data/) | 数据库、照片读写和 CSV 导入导出 |
-| [travel-gallery](entry/src/main/resources/rawfile/travel-gallery/) | 画廊布局、手势与惯性动画、示例封面 |
+| [TravelGallery](entry/src/main/ets/views/TravelGallery.ets) / [TravelGalleryStage](entry/src/main/ets/views/TravelGalleryStage.ets) | 翻页、手势、照片透视和交叉渐变 |
+| [GalleryMotion](entry/src/main/ets/viewmodel/GalleryMotion.ets) | 五卡循环、投影所需的卡位参数和惯性动画计算 |
 
-本地单元测试覆盖工资 CSV、游记日期校验和卡片统计。在 DevEco Studio 中运行，或在配置好工具链的终端执行下列命令。[查看测试用例](entry/src/test/)
+本地单元测试覆盖工资 CSV、游记日期校验、卡片统计，以及画廊的循环排列、重叠渐变和惯性翻页。在 DevEco Studio 中运行，或在配置好工具链的终端执行下列命令。[查看测试用例](entry/src/test/)
 
 ```sh
 hvigorw test -p module=entry -p coverage=false
