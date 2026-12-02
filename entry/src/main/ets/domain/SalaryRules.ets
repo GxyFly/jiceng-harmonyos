@@ -3,6 +3,7 @@ import { SalaryRecord } from './Workspace';
 export const FIRST_YEAR: number = 2000;
 export const LAST_YEAR: number = 2100;
 const MAX_AMOUNT: number = 99999999;
+export const MAX_SALARY_CENTS: number = MAX_AMOUNT * 100;
 
 export function salaryPeriodId(year: number, month: number): string {
   return month === 0 ? `${year}-bonus` : `${year}-${String(month).padStart(2, '0')}`;

@@ -10,8 +10,10 @@ import { WorkspaceFiles } from '../data/WorkspaceFiles';
 import { WorkspaceRepository } from '../data/WorkspaceRepository';
 import { RecordDraft } from './RecordDraft';
 import { TrendPoint } from './TrendPoint';
-import { CardDisplay, CompositionDisplay, CompositionItem, formatDate, formatMoney, growth, HomeOption, MetricItem, ModuleOption,
-  PeriodSelection, RecordItem } from './LedgerPresentation';
+import { CardDisplay, CompositionDisplay, formatDate, HomeOption, MetricItem, ModuleOption, PeriodSelection,
+  RecordItem } from './LedgerPresentation';
+import { availableYears, bonusMetrics, bonusRecord, cardTitle, chartPoints, makeCard, monthOptions, records,
+  salaryComposition, travelEntries } from './LedgerDashboard';
 
 const BASIC: string[] = ['monthly', 'annual', 'recent', 'line', 'bars'];
 const SALARY: string[] = ['monthly', 'annual', 'composition', 'recent', 'line', 'bars', 'bonus'];
@@ -155,7 +157,7 @@ export class WorkspaceViewModel {
     for (const module of this.availableModules()) {
       const kinds = module.id === 'salary' ? SALARY : module.id === 'travel' ? ['gallery', ...BASIC] : BASIC;
       for (const kind of kinds) {
-        options.push(new HomeOption(`${module.id}:${kind}`, module.id, kind, this.cardTitle(module.id, kind), module.label,
+        options.push(new HomeOption(`${module.id}:${kind}`, module.id, kind, cardTitle(module.id, kind), module.label,
           this.data.home.some((card: HomeCard) => card.module === module.id && card.card === kind)));
       }
     }
@@ -176,28 +178,7 @@ export class WorkspaceViewModel {
   }
 
   monthOptions(module: string): PeriodSelection[] {
-    const periods = new Map<number, PeriodSelection>();
-    const now = new Date();
-    const chosen = this.getPeriod(module);
-    periods.set(now.getFullYear() * 100 + now.getMonth() + 1, new PeriodSelection(now.getFullYear(), now.getMonth() + 1));
-    periods.set(chosen.year * 100 + chosen.month, chosen);
-    if (module === 'salary') {
-      for (const row of this.data.salary) {
-        if (row.month > 0) {
-          periods.set(row.year * 100 + row.month, new PeriodSelection(row.year, row.month));
-        }
-      }
-    } else {
-      for (const row of this.data.entries) {
-        if (row.module === module) {
-          const year = Number(row.date.slice(0, 4));
-          const month = Number(row.date.slice(5, 7));
-          periods.set(year * 100 + month, new PeriodSelection(year, month));
-        }
-      }
-    }
-    return Array.from(periods.values()).sort((left: PeriodSelection, right: PeriodSelection) =>
-      right.year - left.year || right.month - left.month);
+    return monthOptions(this.data, module, this.getPeriod(module));
   }
 
   chooseMonth(module: string, year: number, month: number): void {
@@ -209,21 +190,7 @@ export class WorkspaceViewModel {
   }
 
   availableYears(module: string): number[] {
-    const years = new Set<number>();
-    years.add(new Date().getFullYear());
-    years.add(this.getPeriod(module).year);
-    if (module === 'salary') {
-      for (const row of this.data.salary) {
-        years.add(row.year);
-      }
-    } else {
-      for (const row of this.data.entries) {
-        if (row.module === module) {
-          years.add(Number(row.date.slice(0, 4)));
-        }
-      }
-    }
-    return Array.from(years).sort((left: number, right: number) => right - left);
+    return availableYears(this.data, module, this.getPeriod(module).year);
   }
 
   selectYear(module: string, year: number): void {
@@ -258,145 +225,32 @@ export class WorkspaceViewModel {
     return kinds.map((kind: string) => this.makeCard(this.active, kind, ''));
   }
 
-  private cardTitle(module: string, kind: string): string {
-    if (kind === 'gallery') {
-      return '旅行画廊';
-    }
-    if (kind === 'monthly') {
-      return module === 'salary' ? '月度实发' : '本月记录';
-    }
-    if (kind === 'annual') {
-      return '年度汇总';
-    }
-    if (kind === 'composition') {
-      return '工资构成';
-    }
-    if (kind === 'recent') {
-      return '最近记录';
-    }
-    if (kind === 'bonus') {
-      return '年终奖';
-    }
-    return module === 'salary' ? (kind === 'line' ? '实发折线趋势' : '月度实发柱状图') :
-      (kind === 'line' ? '记录折线趋势' : '月度记录柱状图');
-  }
-
   private makeCard(module: string, kind: string, badge: string): CardDisplay {
-    const card = new CardDisplay(`${module}:${kind}`, module, kind, this.cardTitle(module, kind), badge);
-    const selected = this.getPeriod(module);
-    const salary = module === 'salary';
-    if (kind === 'monthly') {
-      card.period = `${selected.year} 年 ${selected.month} 月`;
-      if (salary) {
-        const row = this.salaryFor(selected.year, selected.month);
-        const prior = new Date(selected.year, selected.month - 2, 1);
-        card.amount = row ? formatMoney(row.net) : '—';
-        card.secondary = row ? `税前收入 ${formatMoney(row.gross)}` : '';
-        const previous = this.salaryFor(prior.getFullYear(), prior.getMonth() + 1)?.net ?? 0;
-        card.comparison = row ? (previous > 0 ? growth(row.net, previous, '上月') : '暂无可比较的上月记录') :
-          '本月暂无工资记录';
-      } else {
-        const rows = this.genericFor(module, salaryPeriodId(selected.year, selected.month)).length;
-        card.amount = `${rows} 条`;
-        card.comparison = rows === 0 ? '本月暂无记录' : '';
-      }
-    } else if (kind === 'annual') {
-      card.period = `${selected.year} 年`;
-      if (salary) {
-        const rows = this.salaryInYear(selected.year);
-        card.amount = rows.length ? formatMoney(this.total(rows, true)) : '—';
-        card.secondary = rows.length ? `税前收入 ${formatMoney(this.total(rows, false))} · 含年终奖` : '税前收入 —';
-        const previous = this.total(this.salaryInYear(selected.year - 1), true);
-        card.comparison = rows.length && previous > 0 ? growth(this.total(rows, true), previous, '上年') :
-          '暂无上年可比数据';
-      } else {
-        const current = this.genericFor(module, String(selected.year)).length;
-        const previous = this.genericFor(module, String(selected.year - 1)).length;
-        card.amount = `${current} 条`;
-        card.comparison = current && previous ? growth(current, previous, '上年') : '暂无上年可比数据';
-      }
-    } else if (kind === 'line' || kind === 'bars') {
-      card.period = `${selected.year} 年`;
-    }
-    return card;
+    return makeCard(this.data, module, kind, badge, this.getPeriod(module));
   }
 
   salaryComposition(module: string): CompositionDisplay {
-    const period = this.getPeriod(module);
-    const row = this.salaryFor(period.year, period.month);
-    const other = row ? Math.max(0, row.gross - row.net - row.tax - row.social) : 0;
-    const segments: CompositionItem[] = [
-      new CompositionItem('net', '实发收入', row ? formatMoney(row.net) : '—', row?.net ?? 0),
-      new CompositionItem('social', '社保', row ? formatMoney(row.social) : '—', row?.social ?? 0),
-      new CompositionItem('tax', '个人所得税', row ? formatMoney(row.tax) : '—', row?.tax ?? 0)
-    ];
-    if (other > 0) {
-      segments.push(new CompositionItem('other', '其他扣减', formatMoney(other), other));
-    }
-    return new CompositionDisplay(row ? formatMoney(row.gross) : '—', segments);
+    return salaryComposition(this.data, this.getPeriod(module));
   }
 
   metrics(module: string): MetricItem[] {
-    const period = this.getPeriod(module);
-    const row = this.salaryFor(period.year, 0);
-    return [
-      new MetricItem('税前奖金', row ? formatMoney(row.gross) : '—'),
-      new MetricItem('年终奖个税', row ? formatMoney(row.tax) : '—'),
-      new MetricItem('税后奖金', row ? formatMoney(row.net) : '—')
-    ];
+    return bonusMetrics(this.data, this.getPeriod(module).year);
   }
 
   bonusRecord(module: string): RecordItem | undefined {
-    const row = this.salaryFor(this.getPeriod(module).year, 0);
-    return row ? this.presentSalaryRecord(row) : undefined;
-  }
-
-  private presentSalaryRecord(row: SalaryRecord): RecordItem {
-    return new RecordItem(row.id, row.month ? row.month + ' 月工资' : '年终奖',
-      row.month ? row.year + ' 年 ' + row.month + ' 月' : row.year + ' 年', formatMoney(row.net));
+    return bonusRecord(this.data, this.getPeriod(module).year);
   }
 
   chart(module: string): TrendPoint[] {
-    const year = this.getPeriod(module).year;
-    const points: TrendPoint[] = [];
-    for (let month = 1; month <= 12; month++) {
-      if (module === 'salary') {
-        const record = this.salaryFor(year, month);
-        points.push(new TrendPoint(month, record ? record.net : null, record ? formatMoney(record.net) : '无记录'));
-      } else {
-        const count = this.genericFor(module, salaryPeriodId(year, month)).length;
-        points.push(new TrendPoint(month, count, `${count} 条`));
-      }
-    }
-    return points;
+    return chartPoints(this.data, module, this.getPeriod(module).year);
   }
 
   travelEntries(): TravelEntry[] {
-    return this.data.entries.filter((row: LedgerEntry) => row.module === 'travel')
-      .map((row: LedgerEntry) => row as TravelEntry)
-      .sort((left: TravelEntry, right: TravelEntry) => right.date.localeCompare(left.date));
+    return travelEntries(this.data);
   }
 
   records(module: string, filter: string, limit: number = 0): RecordItem[] {
-    let items: RecordItem[];
-    if (module === 'salary') {
-      items = this.data.salary.filter((row: SalaryRecord) => filter === 'all' || row.kind === filter)
-        .sort((left: SalaryRecord, right: SalaryRecord) =>
-          right.year - left.year || (right.month || 13) - (left.month || 13))
-        .map((row: SalaryRecord) => this.presentSalaryRecord(row));
-    } else if (module === 'travel') {
-      items = this.travelEntries().filter((row: TravelEntry) => filter === 'all' || row.date.startsWith(filter + '-'))
-        .map((row: TravelEntry) => {
-          const start = row.date.replace(/-/g, '.');
-          const range = row.endDate && row.endDate !== row.date ? start + '–' + row.endDate.replace(/-/g, '.') : start;
-          return new RecordItem(row.id, row.title, row.location + ' · ' + range);
-        });
-    } else {
-      items = this.data.entries.filter((row: LedgerEntry) => row.module === module)
-        .sort((left: LedgerEntry, right: LedgerEntry) => right.date.localeCompare(left.date))
-        .map((row: LedgerEntry) => new RecordItem(row.id, row.title, row.date));
-    }
-    return limit > 0 ? items.slice(0, limit) : items;
+    return records(this.data, module, filter, limit);
   }
 
   beginRecord(kind: string = 'monthly', id: string = ''): void {
@@ -504,7 +358,10 @@ export class WorkspaceViewModel {
   }
 
   private async submitTravel(draft: RecordDraft): Promise<boolean> {
-    const trip = makeTravelEntry(draft);
+    const trip = makeTravelEntry({
+      id: draft.id || util.generateRandomUUID(), title: draft.title, location: draft.location,
+      date: draft.date, endDate: draft.endDate, note: draft.note, photo: draft.photo
+    });
     const original = this.data.entries.find((row: LedgerEntry) =>
       row.module === 'travel' && row.id === trip.id) as TravelEntry | undefined;
     const oldPhoto = original?.photo ?? '';
@@ -588,21 +445,5 @@ export class WorkspaceViewModel {
     } catch (_) {
       this.error = '无法导出游记 CSV。';
     }
-  }
-
-  private salaryFor(year: number, month: number): SalaryRecord | undefined {
-    return this.data.salary.find((record: SalaryRecord) => record.year === year && record.month === month);
-  }
-
-  private salaryInYear(year: number): SalaryRecord[] {
-    return this.data.salary.filter((record: SalaryRecord) => record.year === year);
-  }
-
-  private total(rows: SalaryRecord[], net: boolean): number {
-    return rows.reduce((sum: number, record: SalaryRecord) => sum + (net ? record.net : record.gross), 0);
-  }
-
-  private genericFor(module: string, period: string): LedgerEntry[] {
-    return this.data.entries.filter((row: LedgerEntry) => row.module === module && row.date.startsWith(period));
   }
 }

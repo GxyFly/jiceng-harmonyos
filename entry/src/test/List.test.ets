@@ -1,5 +1,9 @@
-import localUnitTest from './LocalUnit.test';
+import ledgerDashboardTests from './LedgerDashboard.test';
+import salaryCsvTests from './SalaryCsv.test';
+import travelTests from './Travel.test';
 
 export default function testsuite() {
-  localUnitTest();
+  ledgerDashboardTests();
+  salaryCsvTests();
+  travelTests();
 }

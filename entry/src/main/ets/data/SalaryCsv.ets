@@ -1,11 +1,11 @@
 import { SalaryRecord } from '../domain/Workspace';
+import { FIRST_YEAR, LAST_YEAR, MAX_SALARY_CENTS, salaryPeriodId } from '../domain/SalaryRules';
 
 const COLUMNS: string[] = [
   'Year', 'Month', 'Gross Salary', 'Net Salary', 'Tax', 'Social Insurance', 'Base Salary',
   'Overtime Pay', 'Performance Bonus', 'Annual Bonus', 'Annual Bonus Tax'
 ];
 const NUMBER_PATTERN: RegExp = /^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
-const MAX_CENTS: number = 9999999900;
 
 export class SalaryCsv {
   static parse(text: string): SalaryRecord[] {
@@ -70,11 +70,11 @@ export class SalaryCsv {
     });
     const year: number = values[0];
     const month: number = values[1];
-    if (!Number.isInteger(year) || year < 2000 || year > 2100 || !Number.isInteger(month) || month < 0 || month > 12) {
+    if (!Number.isInteger(year) || year < FIRST_YEAR || year > LAST_YEAR || !Number.isInteger(month) || month < 0 || month > 12) {
       throw new Error('第 ' + lineNumber + ' 行的年份或月份超出范围');
     }
     const amounts: number[] = values.slice(2).map((amount: number): number => Math.round(amount * 100));
-    if (amounts.some((value: number): boolean => !Number.isSafeInteger(value) || value > MAX_CENTS)) {
+    if (amounts.some((value: number): boolean => !Number.isSafeInteger(value) || value > MAX_SALARY_CENTS)) {
       throw new Error('第 ' + lineNumber + ' 行的金额超出范围');
     }
     if (month === 0) {
@@ -84,7 +84,7 @@ export class SalaryCsv {
         throw new Error('第 ' + lineNumber + ' 行的年终奖金额或月工资列不符合记录规则');
       }
       return {
-        id: year.toString() + '-bonus', kind: 'bonus', year: year, month: 0, gross: gross,
+        id: salaryPeriodId(year, month), kind: 'bonus', year: year, month: 0, gross: gross,
         net: gross - tax, tax: tax, social: 0, base: 0, overtime: 0, performance: 0
       };
     }
@@ -96,7 +96,7 @@ export class SalaryCsv {
       throw new Error('第 ' + lineNumber + ' 行的月工资金额或年终奖列不符合记录规则');
     }
     return {
-      id: year.toString() + '-' + month.toString().padStart(2, '0'), kind: 'monthly', year: year, month: month,
+      id: salaryPeriodId(year, month), kind: 'monthly', year: year, month: month,
       gross: gross, net: net, tax: tax, social: social, base: amounts[4], overtime: amounts[5], performance: amounts[6]
     };
   }

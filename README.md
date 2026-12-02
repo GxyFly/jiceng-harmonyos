@@ -47,6 +47,8 @@ hvigorw --mode module -p module=entry@default -p product=default -p buildMode=de
 
 工程使用 Stage 模型、ArkTS 和 ArkUI V2。工资与通用记录界面使用原生组件，游记画廊通过 ArkWeb 加载随包附带的 HTML、CSS 和 JavaScript。
 
+页面将用户操作交给 `WorkspaceViewModel`。保存记录时，视图模型调用领域规则校验输入，再交给数据层写入设备。展示卡片时，`LedgerDashboard` 根据工作区数据和选中的周期计算统计结果。这样可以用同一份记录验证年终奖是否计入全年收入，以及缺少工资记录的月份如何显示。
+
 | 目录 | 内容 |
 | --- | --- |
 | [pages](entry/src/main/ets/pages/) / [views](entry/src/main/ets/views/) | 页面入口、导航、卡片、图表和记录编辑器 |
@@ -54,6 +56,12 @@ hvigorw --mode module -p module=entry@default -p product=default -p buildMode=de
 | [domain](entry/src/main/ets/domain/) | 工资规则、游记字段和工作区数据模型 |
 | [data](entry/src/main/ets/data/) | 数据库、照片读写和 CSV 导入导出 |
 | [travel-gallery](entry/src/main/resources/rawfile/travel-gallery/) | 画廊布局、手势与惯性动画、示例封面 |
+
+本地单元测试覆盖工资 CSV、游记日期校验和卡片统计。在 DevEco Studio 中运行，或在配置好工具链的终端执行下列命令。[查看测试用例](entry/src/test/)
+
+```sh
+hvigorw test -p module=entry -p coverage=false
+```
 
 ## 许可证
 
