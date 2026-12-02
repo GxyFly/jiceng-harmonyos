@@ -20,6 +20,14 @@ export function galleryMix(progress: number): number {
   return smoothstep(progress - Math.floor(progress));
 }
 
+export function galleryPaintOrder(slot: number, progress: number, evenOnTop: boolean): number {
+  const parity = evenOnTop ? 0 : 1;
+  const front = 2 * Math.round((progress - parity) / 2) + parity;
+  // The front card changes only at an integer where this whole layer is transparent.
+  // Half-slot distance bands keep the other cards in depth order using integer z-indices.
+  return slot === front ? 1 : -Math.ceil(2 * Math.abs(slot - progress));
+}
+
 export interface GalleryLayout {
   stageHeight: number;
   cardWidth: number;

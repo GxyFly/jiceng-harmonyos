@@ -1,8 +1,22 @@
-import { matrix4 } from '@kit.ArkUI';
+import { matrix4, UIContext } from '@kit.ArkUI';
 import { GalleryItem } from '../viewmodel/GalleryItem';
-import { GalleryLayout, GalleryPointerVelocity, GalleryPose, galleryLayout, galleryMix, galleryPose, galleryRow, gallerySlots } from '../viewmodel/GalleryMotion';
+import { GalleryLayout, GalleryPointerVelocity, GalleryPose, galleryLayout, galleryMix, galleryPaintOrder, galleryPose, galleryRow, gallerySlots } from '../viewmodel/GalleryMotion';
 
 const CAMERA_DISTANCE: number = 950;
+
+function galleryProjection(pose: GalleryPose, context: UIContext): matrix4.Matrix4Transit {
+  const theta = pose.angle * Math.PI / 180;
+  const distance = CAMERA_DISTANCE - pose.z;
+  const projectedScale = pose.scale * CAMERA_DISTANCE / distance;
+  const w = Math.sin(theta) * pose.scale / context.vp2px(distance);
+  const offset = context.vp2px(pose.x * CAMERA_DISTANCE / distance);
+  return matrix4.init([
+    Math.cos(theta) * projectedScale, 0, 0, w,
+    0, projectedScale, 0, 0,
+    0, 0, 1, 0,
+    offset, 0, 0, 1
+  ]);
+}
 
 @ComponentV2
 struct TravelGalleryFace {
@@ -10,27 +24,7 @@ struct TravelGalleryFace {
   @Require @Param pose: GalleryPose;
   @Require @Param geometry: GalleryLayout;
   @Param stageWidth: number = 358;
-  @Param paintFace: boolean = true;
-  @Param interactive: boolean = false;
   @Param order: number = 0;
-  @Event onSelect: () => void = () => {};
-
-  @Computed
-  get projection(): matrix4.Matrix4Transit {
-    // Project the entire tilted face from one camera at the center of the stage.
-    // Matrix translations and the perspective coefficient use physical pixels.
-    const theta = this.pose.angle * Math.PI / 180;
-    const distance = CAMERA_DISTANCE - this.pose.z;
-    const projectedScale = this.pose.scale * CAMERA_DISTANCE / distance;
-    const w = Math.sin(theta) * this.pose.scale / this.getUIContext().vp2px(distance);
-    const offset = this.getUIContext().vp2px(this.pose.x * CAMERA_DISTANCE / distance);
-    return matrix4.init([
-      Math.cos(theta) * projectedScale, 0, 0, w,
-      0, projectedScale, 0, 0,
-      0, 0, 1, 0,
-      offset, 0, 0, 1
-    ]);
-  }
 
   @Computed
   get ink(): string {
@@ -77,66 +71,49 @@ struct TravelGalleryFace {
 
   build() {
     Stack() {
-      if (this.paintFace) {
-        Stack({ alignContent: Alignment.Bottom }) {
-          Image(this.item.photoUri || this.item.fallbackCover)
-            .alt(this.item.fallbackCover)
-            .width('100%').height('100%')
-            .objectFit(this.item.photoUri ? ImageFit.Cover : ImageFit.Fill)
-          Row().width('100%').height('100%')
-            .linearGradient({
-              direction: GradientDirection.Bottom,
-              colors: [['#00' + this.ink, 0.43], ['#26' + this.ink, 0.64], ['#91' + this.ink, 0.86], ['#DB' + this.ink, 1]]
-            })
-          this.caption()
-        }
-        .width('100%').height('100%')
-        .backgroundColor('#263E49')
-        .borderRadius(this.compact ? 17 : 22).clip(true)
-        .border({ width: 1, color: '#AEFFFFFF', radius: this.compact ? 17 : 22 })
-        .shadow({ radius: this.getUIContext().vp2px(34), offsetY: this.getUIContext().vp2px(13), color: '#40152432' })
-        .opacity(this.pose.alpha)
-      } else {
-        Row().width('100%').height('100%').backgroundColor(Color.Transparent)
+      Stack({ alignContent: Alignment.Bottom }) {
+        Image(this.item.photoUri || this.item.fallbackCover)
+          .alt(this.item.fallbackCover)
+          .width('100%').height('100%')
+          .objectFit(this.item.photoUri ? ImageFit.Cover : ImageFit.Fill)
+        Row().width('100%').height('100%')
+          .linearGradient({
+            direction: GradientDirection.Bottom,
+            colors: [['#00' + this.ink, 0.43], ['#26' + this.ink, 0.64], ['#91' + this.ink, 0.86], ['#DB' + this.ink, 1]]
+          })
+        this.caption()
       }
+      .width('100%').height('100%')
+      .backgroundColor('#263E49')
+      .borderRadius(this.compact ? 17 : 22).clip(true)
+      .border({ width: 1, color: '#AEFFFFFF', radius: this.compact ? 17 : 22 })
+      .shadow({ radius: this.getUIContext().vp2px(34), offsetY: this.getUIContext().vp2px(13), color: '#40152432' })
+      .opacity(this.pose.alpha)
     }
     .width(this.geometry.cardWidth).height(this.geometry.cardHeight)
-    .transform3D(this.projection)
+    .transform3D(galleryProjection(this.pose, this.getUIContext()))
     .zIndex(this.order)
-    .accessibilityGroup(this.interactive)
-    .accessibilityLevel(this.interactive ? 'yes' : 'no-hide-descendants')
-    .accessibilityText(this.item.accessibilityLabel)
-    .accessibilityRole(AccessibilityRoleType.BUTTON)
-    .hitTestBehavior(this.interactive ? HitTestMode.Block : HitTestMode.None)
-    .onClick(() => { if (this.interactive) { this.onSelect(); } })
   }
 }
 
 @ComponentV2
-struct GalleryPair {
+struct GalleryDeck {
   @Require @Param items: GalleryItem[];
   @Require @Param geometry: GalleryLayout;
   @Param progress: number = 0;
   @Param stageWidth: number = 358;
   @Param evenOnTop: boolean = true;
 
-  private slot(even: boolean): number {
-    const lower = Math.floor(this.progress);
-    return (lower % 2 === 0) === even ? lower : lower + 1;
-  }
-
   build() {
     Stack() {
-      TravelGalleryFace({
-        item: this.items[galleryRow(this.slot(!this.evenOnTop), this.items.length)],
-        pose: galleryPose(this.slot(!this.evenOnTop), this.progress, this.geometry.spacing),
-        geometry: this.geometry, stageWidth: this.stageWidth
-      })
-      TravelGalleryFace({
-        item: this.items[galleryRow(this.slot(this.evenOnTop), this.items.length)],
-        pose: galleryPose(this.slot(this.evenOnTop), this.progress, this.geometry.spacing),
-        geometry: this.geometry, stageWidth: this.stageWidth
-      })
+      ForEach(gallerySlots(this.progress), (slot: number) => {
+        TravelGalleryFace({
+          item: this.items[galleryRow(slot, this.items.length)],
+          pose: galleryPose(slot, this.progress, this.geometry.spacing),
+          geometry: this.geometry, stageWidth: this.stageWidth,
+          order: galleryPaintOrder(slot, this.progress, this.evenOnTop)
+        })
+      }, (slot: number) => slot.toString())
     }
     .width('100%').height('100%')
     .hitTestBehavior(HitTestMode.None).accessibilityLevel('no-hide-descendants')
@@ -229,25 +206,14 @@ export struct TravelGalleryStage {
   private artwork() {
     Stack() {
       if (this.items.length > 0) {
-        ForEach(gallerySlots(this.progress), (slot: number) => {
-          TravelGalleryFace({
-            item: this.items[galleryRow(slot, this.items.length)],
-            pose: galleryPose(slot, this.progress, this.geometry.spacing),
-            geometry: this.geometry, stageWidth: this.stageWidth,
-            paintFace: slot !== Math.floor(this.progress) && slot !== Math.floor(this.progress) + 1,
-            order: 10000 - Math.round(Math.abs(slot - this.progress) * 1000),
-            interactive: true, onSelect: () => this.onSelect(slot)
-          })
-        }, (slot: number) => slot.toString())
-
-        // Both groups have identical geometry but opposite front faces. Blending their
-        // premultiplied pixels changes the overlap continuously, including on reversal.
+        // The same five slots exist in both paint orders. Crossing an integer
+        // or settling changes their weights without rebinding a visible Image.
         Stack() {
-          GalleryPair({ items: this.items, geometry: this.geometry, progress: this.progress,
+          GalleryDeck({ items: this.items, geometry: this.geometry, progress: this.progress,
             stageWidth: this.stageWidth, evenOnTop: true })
             .opacity(this.evenWeight)
             .blendMode(BlendMode.PLUS, BlendApplyType.OFFSCREEN)
-          GalleryPair({ items: this.items, geometry: this.geometry, progress: this.progress,
+          GalleryDeck({ items: this.items, geometry: this.geometry, progress: this.progress,
             stageWidth: this.stageWidth, evenOnTop: false })
             .opacity(1 - this.evenWeight)
             .blendMode(BlendMode.PLUS, BlendApplyType.OFFSCREEN)
@@ -270,6 +236,16 @@ export struct TravelGalleryStage {
   build() {
     Stack() {
       this.artwork()
+      if (this.items.length > 0) {
+        // A single set of accessible cards survives changes in blend weight.
+        ForEach(gallerySlots(this.progress), (slot: number) => {
+          Button('', { type: ButtonType.Normal, stateEffect: false })
+            .width(this.geometry.cardWidth).height(this.geometry.cardHeight).backgroundColor(Color.Transparent)
+            .transform3D(galleryProjection(galleryPose(slot, this.progress, this.geometry.spacing), this.getUIContext()))
+            .accessibilityText(this.items[galleryRow(slot, this.items.length)].accessibilityLabel)
+            .onClick(() => this.onSelect(slot))
+        }, (slot: number) => slot.toString())
+      }
       // Pointer hits use a stable, untransformed surface outside the offscreen
       // compositor. The individually labelled cards handle accessibility clicks.
       Row().width('100%').height('100%').backgroundColor(Color.Transparent)

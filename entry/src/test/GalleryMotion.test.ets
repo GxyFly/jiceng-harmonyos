@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@ohos/hypium';
-import { GalleryMotion, GalleryPointerVelocity, galleryLayout, galleryMix, galleryPose, galleryRow, gallerySlots } from '../main/ets/viewmodel/GalleryMotion';
+import { GalleryMotion, GalleryPointerVelocity, galleryLayout, galleryMix, galleryPaintOrder, galleryPose, galleryRow, gallerySlots } from '../main/ets/viewmodel/GalleryMotion';
 
 function finish(motion: GalleryMotion): void {
   for (let i = 0; i < 240 && motion.moving; i++) {
@@ -47,6 +47,57 @@ export default function galleryMotionTests(): void {
       expect(left.alpha).assertEqual(right.alpha);
       expect(galleryPose(-2, 0.5, layout.spacing).alpha).assertEqual(0);
       expect(galleryPose(3, 0.5, layout.spacing).alpha).assertEqual(0);
+    });
+
+    it('keepsTheDominantPhotoInFrontAcrossAnIntegerInEitherDirection', 0, () => {
+      for (const center of [-3, -2, 0, 2, 3]) {
+        const centerIsEven = center % 2 === 0;
+        for (const offset of [-0.001, 0, 0.001]) {
+          const progress = center + offset;
+          const slots = gallerySlots(progress);
+          const front = galleryPaintOrder(center, progress, centerIsEven);
+          const otherFront = offset < 0 ? center - 1 : center + 1;
+          for (const slot of slots) {
+            if (slot !== center) {
+              expect(front > galleryPaintOrder(slot, progress, centerIsEven)).assertTrue();
+            }
+            if (slot !== otherFront) {
+              expect(galleryPaintOrder(otherFront, progress, !centerIsEven) >
+                galleryPaintOrder(slot, progress, !centerIsEven)).assertTrue();
+            }
+          }
+          const changedLayerWeight = offset < 0 ? 1 - galleryMix(progress) : galleryMix(progress);
+          expect(changedLayerWeight < 0.00001).assertTrue();
+        }
+      }
+    });
+
+    it('changesOnlyTheCentralStackingOrderAtHalfACard', 0, () => {
+      for (const lower of [-3, -2, 2, 3]) {
+        const middle = lower + 0.5;
+        const slots = gallerySlots(middle);
+        const before = gallerySlots(middle - 0.0001);
+        // Only the invisible edge slot is recycled. All four painted card keys survive.
+        expect(before.slice(1).join(',')).assertEqual(slots.slice(0, 4).join(','));
+        expect(galleryPose(before[0], middle, 80).alpha).assertEqual(0);
+        expect(galleryPose(slots[4], middle, 80).alpha).assertEqual(0);
+        for (const progress of [middle - 0.0001, middle, middle + 0.0001]) {
+          for (const evenOnTop of [true, false]) {
+            const front = (lower % 2 === 0) === evenOnTop ? lower : lower + 1;
+            const back = front === lower ? lower + 1 : lower;
+            expect(galleryPaintOrder(front, progress, evenOnTop) >
+              galleryPaintOrder(back, progress, evenOnTop)).assertTrue();
+            for (const slot of gallerySlots(progress)) {
+              if (slot !== front && slot !== back) {
+                expect(galleryPaintOrder(back, progress, evenOnTop) >
+                  galleryPaintOrder(slot, progress, evenOnTop)).assertTrue();
+                expect(galleryPaintOrder(slot, progress, evenOnTop))
+                  .assertEqual(galleryPaintOrder(slot, progress, !evenOnTop));
+              }
+            }
+          }
+        }
+      }
     });
 
     it('reversesTheOverlapContinuouslyAndSettlesAfterAPause', 0, () => {
