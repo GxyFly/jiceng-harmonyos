@@ -84,7 +84,14 @@ export struct TravelGallery {
 
   private advance(timeNs: number): void {
     this.framePending = false;
-    if (!this.active || !this.motion.moving) {
+    if (!this.active) {
+      return;
+    }
+    if (this.motion.dragging) {
+      this.updateFrame();
+      return;
+    }
+    if (!this.motion.moving) {
       return;
     }
     const elapsedMs = this.lastFrameNs ? (timeNs - this.lastFrameNs) / 1000000 : 0;
@@ -95,7 +102,7 @@ export struct TravelGallery {
   }
 
   private scheduleFrame(): void {
-    if (this.motion.moving && !this.framePending) {
+    if ((this.motion.moving || this.motion.dragging) && !this.framePending) {
       this.framePending = true;
       this.getUIContext().postFrameCallback(this.frame);
     }
@@ -133,7 +140,7 @@ export struct TravelGallery {
   private drag(offsetX: number): void {
     this.motion.drag(offsetX, galleryLayout(this.stageWidth).spacing);
     if (!this.reducedMotion) {
-      this.updateFrame();
+      this.scheduleFrame();
     }
   }
 

@@ -1,6 +1,6 @@
 import { matrix4 } from '@kit.ArkUI';
 import { GalleryItem } from '../viewmodel/GalleryItem';
-import { GalleryLayout, GalleryPose, galleryLayout, galleryMix, galleryPose, galleryRow, gallerySlots } from '../viewmodel/GalleryMotion';
+import { GalleryLayout, GalleryPointerVelocity, GalleryPose, galleryLayout, galleryMix, galleryPose, galleryRow, gallerySlots } from '../viewmodel/GalleryMotion';
 
 const CAMERA_DISTANCE: number = 950;
 
@@ -152,6 +152,39 @@ export struct TravelGalleryStage {
   @Event onPanBegin: () => void = () => {};
   @Event onDrag: (offsetX: number) => void = () => {};
   @Event onRelease: (velocityX: number) => void = () => {};
+  private pointerVelocity: GalleryPointerVelocity = new GalleryPointerVelocity();
+  private pointerId: number = -1;
+
+  private sampleTouch(event: TouchEvent): void {
+    const timeMs = event.timestamp / 1000000;
+    if (event.type === TouchType.Down && this.pointerId < 0) {
+      const down = event.changedTouches[0];
+      if (down) {
+        this.pointerId = down.id;
+        this.pointerVelocity.start(down.windowX, timeMs);
+      }
+      return;
+    }
+    if (event.type === TouchType.Cancel) {
+      this.pointerId = -1;
+      return;
+    }
+    const point = event.changedTouches.find((touch: TouchObject) => touch.id === this.pointerId);
+    if (!point) {
+      return;
+    }
+    if (event.type === TouchType.Move) {
+      // A fast flick can fit entirely between two rendered frames.
+      for (const sample of event.getHistoricalPoints()) {
+        if (sample.touchObject.id === this.pointerId) {
+          this.pointerVelocity.move(sample.touchObject.windowX, sample.timestamp / 1000000);
+        }
+      }
+      this.pointerVelocity.move(point.windowX, timeMs);
+    } else if (event.type === TouchType.Up) {
+      this.pointerId = -1;
+    }
+  }
 
   @Computed
   get geometry(): GalleryLayout {
@@ -241,6 +274,7 @@ export struct TravelGalleryStage {
       // compositor. The individually labelled cards handle accessibility clicks.
       Row().width('100%').height('100%').backgroundColor(Color.Transparent)
         .accessibilityLevel('no').focusable(false)
+        .onTouch((event: TouchEvent) => this.sampleTouch(event))
         .gesture(GestureGroup(GestureMode.Exclusive,
           PanGesture({ direction: PanDirection.Horizontal, distance: 8 })
             .onActionStart((event: GestureEvent) => {
@@ -250,7 +284,9 @@ export struct TravelGalleryStage {
             .onActionUpdate((event: GestureEvent) => this.onDrag(event.offsetX))
             .onActionEnd((event: GestureEvent) => {
               this.onDrag(event.offsetX);
-              this.onRelease(event.velocityX);
+              const velocity = event.source === SourceType.TouchScreen ?
+                this.pointerVelocity.velocityAt(event.timestamp / 1000000) : event.velocityX;
+              this.onRelease(velocity);
             })
             .onActionCancel(() => this.onRelease(0)),
           TapGesture().onAction((event: GestureEvent) => {

@@ -65,14 +65,68 @@ export function galleryPose(slot: number, progress: number, spacing: number): Ga
   };
 }
 
+const VELOCITY_WINDOW_MS: number = 105;
+
+interface PointerSample {
+  x: number;
+  timeMs: number;
+}
+
+export class GalleryPointerVelocity {
+  private samples: PointerSample[] = [];
+  private lastObservedMs: number = 0;
+
+  start(x: number, timeMs: number): void {
+    this.samples = [{ x: x, timeMs: timeMs }];
+    this.lastObservedMs = timeMs;
+  }
+
+  move(x: number, timeMs: number): void {
+    const last = this.samples[this.samples.length - 1];
+    if (!last || timeMs < this.lastObservedMs) {
+      return;
+    }
+    this.lastObservedMs = timeMs;
+    // Stationary touch packets measure the pause without diluting the final swipe.
+    if (x === last.x) {
+      return;
+    }
+    // Keep the actual touch-down as the origin until the horizontal pan is recognised.
+    if (this.samples.length === 1 && Math.abs(x - last.x) < 8) {
+      return;
+    }
+    if (this.samples.length > 1 && timeMs === last.timeMs) {
+      last.x = x;
+      return;
+    }
+    this.samples.push({ x: x, timeMs: timeMs });
+    while (this.samples.length > 2 && timeMs - this.samples[0].timeMs > VELOCITY_WINDOW_MS) {
+      this.samples.shift();
+    }
+  }
+
+  velocityAt(timeMs: number): number {
+    if (this.samples.length < 2) {
+      return 0;
+    }
+    const first = this.samples[0];
+    const last = this.samples[this.samples.length - 1];
+    // An up packet can be timestamped earlier than the last coalesced move.
+    const age = Math.max(timeMs, this.lastObservedMs) - last.timeMs;
+    if (age >= VELOCITY_WINDOW_MS) {
+      return 0;
+    }
+    // Input timestamps are milliseconds; GalleryMotion expects vp per second.
+    return (last.x - first.x) * 1000 / Math.max(16, last.timeMs - first.timeMs);
+  }
+}
+
 export class GalleryMotion {
   position: number;
   target: number;
   dragging: boolean = false;
   moving: boolean = false;
   private dragOrigin: number = 0;
-  private lastOffsetX: number = 0;
-  private lastMoveMs: number = Number.NEGATIVE_INFINITY;
   private velocity: number = 0;
 
   constructor(start: number = 0) {
@@ -95,30 +149,22 @@ export class GalleryMotion {
   beginDrag(): void {
     this.dragOrigin = this.position;
     this.velocity = 0;
-    this.lastOffsetX = 0;
-    this.lastMoveMs = Number.NEGATIVE_INFINITY;
     this.moving = false;
     this.dragging = true;
   }
 
-  drag(offsetX: number, spacing: number, timeMs: number = Date.now()): void {
+  drag(offsetX: number, spacing: number): void {
     if (!this.dragging) {
       return;
-    }
-    if (offsetX !== this.lastOffsetX) {
-      this.lastOffsetX = offsetX;
-      this.lastMoveMs = timeMs;
     }
     this.position = this.dragOrigin + clamp(-offsetX / Math.max(1, spacing), -3, 3);
   }
 
-  release(velocityX: number, spacing: number, timeMs: number = Date.now()): void {
+  release(velocityX: number, spacing: number): void {
     if (!this.dragging) {
       return;
     }
-    // ArkUI reports vp/s. A finger held still before release contributes no inertia.
-    const fresh = timeMs - this.lastMoveMs < 105;
-    this.velocity = fresh && Math.abs(velocityX) > 520 ? clamp(-velocityX / Math.max(1, spacing), -13, 13) : 0;
+    this.velocity = Math.abs(velocityX) > 520 ? clamp(-velocityX / Math.max(1, spacing), -13, 13) : 0;
     this.select(Math.round(this.position + this.velocity * 0.18));
   }
 
