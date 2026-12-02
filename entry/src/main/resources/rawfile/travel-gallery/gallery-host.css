@@ -1,0 +1,28 @@
+:root {
+  color-scheme: light;
+  --muted: #565e69;
+  font-family: Inter, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: #22252b;
+}
+* { box-sizing: border-box }
+body, h2 { margin: 0 }
+body { background: transparent }
+[hidden] { display: none !important }
+button { font: inherit; color: inherit; cursor: pointer }
+button:focus-visible { outline: 2px solid #596b88; outline-offset: 3px }
+.cardhead { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.cardhead h2 { font-size: 17px; letter-spacing: -.02em }
+.pill {
+  font-size: 11px; border-radius: 999px; padding: 6px 9px;
+  font-weight: 650; background: #edf0f4; color: #495361;
+}
+.travel-controls .iconbtn {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; border: 0; border-radius: 0; background: transparent; font-weight: 650;
+}
+.trip-photo:not(img) { background-image: url("travel-covers.jpg") }
+/* vw in the full website includes the two page gutters and the card border. */
+.travel-stage { height: clamp(275px, calc(45vw + 14.4px), 430px) }
+@media (max-width: 708px) {
+  .travel-stage { height: clamp(265px, calc(72vw + 23.04px), 340px) }
+}

@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "集层个人记录台"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "记录工资、年终奖和个人账目"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "集层"
+    }
+  ]
+}
